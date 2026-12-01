@@ -2172,7 +2172,8 @@ d = ∛(32 · M / (π · 8 MPa / 3))</pre>
     for (const part of parts) {
       const P = part.pos, I = part.idx;
       out.push('o ' + part.name);
-      for (let i = 0; i < P.length; i += 3) { const v = X(P[i], P[i + 1], P[i + 2]); out.push('v ' + fmt(v[0]) + ' ' + fmt(v[1]) + ' ' + fmt(v[2])); }
+      const col = part.color ? ' ' + part.color.map(c => fmt(c)).join(' ') : '';
+      for (let i = 0; i < P.length; i += 3) { const v = X(P[i], P[i + 1], P[i + 2]); out.push('v ' + fmt(v[0]) + ' ' + fmt(v[1]) + ' ' + fmt(v[2]) + col); }
       if (part.normals) {
         const N = normals(part);
         for (let i = 0; i < N.length; i += 3) { const n = Xn(N[i], N[i + 1], N[i + 2]); out.push('vn ' + n.map(v => (Math.round(v * 1e4) / 1e4).toString()).join(' ')); }
@@ -3195,16 +3196,25 @@ d = ∛(32 · M / (π · 8 MPa / 3))</pre>
       applyTheme();
     }
   }
-  /* OBJ do conjunto montado na cabeça (cabeça + bases + pontas), em mm, para abrir num visualizador. */
+  /* OBJ para impressão: só a(s) base(s) e a(s) ponta(s), lado a lado, já na posição de impressão, em mm e com cor (cor por vértice). Sem a cabeça paramétrica. */
   function modelObj(sup, tip, title) {
     if (!mod) return null;
     const sc = spForCore(sup), list = HC.buildSupports(mod, sc, 'media');
     if (!list.length || !sup.thread || sup.thread.mode === 'none') return null;
-    const mesh = HC.buildMesh(mod, { res: 'baixa', ears: state.ears, hole: null });
-    const parts = [{ name: 'cabeca', pos: mesh.pos, idx: mesh.idx }];
-    list.forEach(sp => parts.push({ name: sp.name, pos: sp.pos, idx: sp.idx }));
-    HC.buildTips(list, sc, tipPFrom(tip)).forEach(tp => parts.push({ name: tp.name, pos: tp.pos, idx: tp.idx }));
-    return HC.toOBJParts(parts, { unit: 'mm', axis: 'Z', header: ['WigFlex: ' + title, 'Cabeça, ' + list.length + ' base(s) e ' + list.length + ' ponta(s) montadas. Unidade: mm; eixo vertical: Z.', 'Modelo de demonstração do pedido simulado.'], origin: mesh });
+    const ts = HC.threadSpec(sup.thread), tp = tipPFrom(tip), GAP = 1, BASE = [0.86, 0.6, 0.63], PONTA = [0.72, 0.43, 0.31];
+    const ext = pp => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < pp.pos.length; i += 3) { x0 = Math.min(x0, pp.pos[i]); x1 = Math.max(x1, pp.pos[i]); z0 = Math.min(z0, pp.pos[i + 2]); z1 = Math.max(z1, pp.pos[i + 2]); } return [x0, x1, z0, z1]; };
+    const parts = []; let zCur = 0;
+    list.forEach((sp, i) => {
+      const b = HC.supportPrintPose(sp, 0), t = HC.tipPrintPose(ts, tp, sc, 0);
+      if (sp.mirrored) { for (let k = 2; k < t.pos.length; k += 3) t.pos[k] = -t.pos[k]; const ix = t.idx.slice(); for (let f = 0; f < ix.length; f += 3) { const q = ix[f + 1]; ix[f + 1] = ix[f + 2]; ix[f + 2] = q; } t.idx = ix; }
+      b.name = 'base_' + (i + 1); b.color = BASE; t.name = 'ponta_' + (i + 1); t.color = PONTA;
+      const eb = ext(b), et = ext(t), rowD = Math.max(eb[3] - eb[2], et[3] - et[2]), zMid = zCur + rowD / 2;
+      const sxb = -eb[0], sxt = (eb[1] - eb[0]) + GAP - et[0], szb = zMid - (eb[2] + eb[3]) / 2, szt = zMid - (et[2] + et[3]) / 2;
+      for (let k = 0; k < b.pos.length; k += 3) { b.pos[k] += sxb; b.pos[k + 2] += szb; }
+      for (let k = 0; k < t.pos.length; k += 3) { t.pos[k] += sxt; t.pos[k + 2] += szt; }
+      parts.push(b, t); zCur += rowD + GAP;
+    });
+    return HC.toOBJParts(parts, { unit: 'mm', axis: 'Z', header: ['WigFlex: ' + title, list.length + ' base(s) e ' + list.length + ' ponta(s), lado a lado, na posição de impressão.', 'Unidade: mm; eixo vertical: Z; sem a cabeça paramétrica.', 'Cor por vértice: base rosa, ponta marrom.'], origin: { yBase: 0, zBase: 0 } });
   }
   window.WigFlexConfig = {
     applyPreset(pr) {
